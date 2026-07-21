@@ -1,0 +1,8 @@
+*.pyc
+__pycache__/
+.venv/
+venv/
+*.h5
+*.tflite
+*.ipynb_checkpoints/
+*.log

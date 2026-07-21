@@ -1,0 +1,464 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Smart Pest Detection System</title>
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<style>
+  :root {
+    --bg:#0a0e17;--card:#111827;--card2:#1a2235;
+    --accent:#00d4aa;--danger:#ef4444;--success:#10b981;
+    --warning:#f59e0b;--purple:#7c3aed;
+    --text:#e2e8f0;--muted:#64748b;--border:rgba(255,255,255,0.08);
+    --mono:'Space Mono',monospace;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:var(--bg);color:var(--text);font-family:'Inter',sans-serif;min-height:100vh;padding-bottom:3rem}
+
+  .header{background:var(--card);border-bottom:1px solid var(--border);padding:1.2rem 2rem;display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:100}
+  .header h1{font-family:var(--mono);font-size:1rem;color:var(--accent);letter-spacing:3px;text-transform:uppercase}
+  .header .sub{font-size:0.72rem;color:var(--muted);margin-top:3px}
+  .mqtt-badge{display:flex;align-items:center;gap:8px;font-size:0.75rem;font-family:var(--mono);color:var(--muted)}
+  .dot{width:8px;height:8px;border-radius:50%;background:var(--muted)}
+  .dot.on{background:var(--success);box-shadow:0 0 8px var(--success);animation:blink 2s infinite}
+  @keyframes blink{0%,100%{opacity:1}50%{opacity:.4}}
+
+  .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:1rem;padding:1.5rem 2rem;max-width:1300px;margin:0 auto}
+  .span2{grid-column:span 2}.span3{grid-column:span 3}
+
+  .card{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:1.25rem}
+  .clabel{font-size:0.62rem;font-family:var(--mono);letter-spacing:2px;text-transform:uppercase;color:var(--muted);margin-bottom:0.9rem;display:flex;align-items:center;gap:6px}
+  .clabel::before{content:'';width:3px;height:11px;background:var(--accent);border-radius:2px}
+
+  /* Sensor */
+  .sval{font-family:var(--mono);font-size:2.4rem;font-weight:700;color:var(--accent);line-height:1}
+  .sunit{font-size:0.78rem;color:var(--muted);margin-top:5px;font-family:var(--mono)}
+  .sicon{font-size:2rem;opacity:0.18;float:right}
+  .srange{font-size:0.68rem;color:var(--muted);font-family:var(--mono);margin-top:6px}
+  .chart-wrap{position:relative;height:130px;margin-top:0.6rem}
+
+  /* Upload */
+  .upload-zone{border:2px dashed var(--border);border-radius:10px;padding:1.5rem 1rem;text-align:center;cursor:pointer;transition:all 0.3s;background:var(--card2);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:0.5rem;min-height:130px}
+  .upload-zone:hover,.upload-zone.over{border-color:var(--accent);background:rgba(0,212,170,0.05)}
+  .upload-zone .icon{font-size:2.2rem}
+  .upload-zone .hint{font-size:0.75rem;color:var(--muted)}
+  #preview-img{max-height:110px;border-radius:8px;display:none;width:100%;object-fit:cover;margin-top:0.75rem;border:1px solid var(--border)}
+  #file-input{display:none}
+  .btn-predict{width:100%;margin-top:0.75rem;background:var(--accent);color:#0a0e17;border:none;border-radius:8px;padding:0.7rem;font-size:0.82rem;font-weight:700;font-family:var(--mono);letter-spacing:1px;text-transform:uppercase;cursor:pointer;transition:all 0.2s}
+  .btn-predict:hover:not(:disabled){background:#00b899}
+  .btn-predict:disabled{opacity:0.35;cursor:not-allowed}
+
+  /* Result */
+  .result-wrap{display:flex;gap:1rem;align-items:flex-start}
+  .pest-photo{width:130px;height:130px;border-radius:10px;object-fit:cover;border:2px solid var(--border);flex-shrink:0;display:none;background:var(--card2)}
+  .pest-photo.show{display:block}
+  .result-info{flex:1}
+  .result-box{border-radius:10px;padding:1rem;background:var(--card2);text-align:center;transition:all 0.4s}
+  .result-box.pest{background:rgba(239,68,68,0.1);border:1px solid rgba(239,68,68,0.3)}
+  .result-box.healthy{background:rgba(16,185,129,0.1);border:1px solid rgba(16,185,129,0.3)}
+  .result-emoji{font-size:2.2rem;margin-bottom:0.4rem}
+  .result-label{font-family:var(--mono);font-size:1.1rem;font-weight:700}
+  .result-label.pest{color:var(--danger)}
+  .result-label.healthy{color:var(--success)}
+  .result-conf{font-size:0.72rem;color:var(--muted);font-family:var(--mono);margin-top:0.3rem}
+  .result-action{font-size:0.7rem;font-family:var(--mono);margin-top:0.6rem;padding:0.35rem 0.8rem;border-radius:6px;display:inline-block}
+  .result-action.spraying{background:rgba(239,68,68,0.15);color:var(--danger);animation:blink 1s infinite}
+  .result-action.done{background:rgba(16,185,129,0.15);color:var(--success)}
+  .result-action.waiting{background:rgba(100,116,139,0.12);color:var(--muted)}
+
+  /* Top 3 predictions */
+  .top3-wrap{margin-top:0.75rem}
+  .top3-row{display:flex;align-items:center;gap:8px;margin-bottom:5px}
+  .top3-name{font-size:0.68rem;font-family:var(--mono);color:var(--muted);width:120px;flex-shrink:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .top3-bar-bg{flex:1;height:5px;background:var(--card2);border-radius:3px;overflow:hidden}
+  .top3-bar-fill{height:100%;border-radius:3px;background:var(--accent);width:0%;transition:width 0.8s ease}
+  .top3-bar-fill.danger{background:var(--danger)}
+  .top3-pct{font-size:0.68rem;font-family:var(--mono);color:var(--muted);width:38px;text-align:right;flex-shrink:0}
+
+  /* Pest info */
+  .pest-info{margin-top:0.75rem;background:var(--card2);border-radius:8px;padding:0.75rem;font-size:0.72rem;font-family:var(--mono);color:var(--muted);line-height:1.6;display:none;border-left:3px solid var(--accent)}
+  .pest-info.show{display:block}
+  .pest-info strong{color:var(--text)}
+
+  /* Servo + Pump */
+  .status-row{display:flex;align-items:center;gap:10px;padding:0.65rem 0.9rem;border-radius:8px;background:var(--card2);margin-bottom:0.5rem}
+  .status-row.active{background:rgba(239,68,68,0.1);border:1px solid rgba(239,68,68,0.25)}
+  .status-dot{width:10px;height:10px;border-radius:50%;background:var(--muted);flex-shrink:0}
+  .status-row.active .status-dot{background:var(--danger);box-shadow:0 0 8px var(--danger);animation:blink 0.6s infinite}
+  .status-name{font-size:0.72rem;color:var(--muted);font-family:var(--mono)}
+  .status-val{font-size:0.88rem;font-weight:600;font-family:var(--mono);margin-left:auto}
+  .servo-deg{font-family:var(--mono);font-size:2rem;font-weight:700;color:var(--purple);text-align:center;margin:0.3rem 0}
+  .servo-bar-bg{width:100%;height:6px;background:var(--card2);border-radius:3px;overflow:hidden}
+  .servo-bar-fill{height:100%;background:linear-gradient(90deg,var(--accent),var(--purple));border-radius:3px;width:0%;transition:width 0.5s ease}
+  .btn-manual{background:transparent;color:var(--warning);border:1px solid var(--warning);border-radius:6px;padding:0.45rem 0.9rem;font-size:0.72rem;font-family:var(--mono);cursor:pointer;margin-top:0.5rem;width:100%}
+  .btn-manual:hover{background:rgba(245,158,11,0.1)}
+
+  /* Log */
+  .log-wrap{max-height:160px;overflow-y:auto;scrollbar-width:thin}
+  .log-line{font-size:0.7rem;font-family:var(--mono);padding:0.28rem 0;border-bottom:1px solid var(--border);color:var(--muted)}
+  .log-line:first-child{color:var(--accent)}
+
+  /* Toast */
+  .toasts{position:fixed;bottom:1.5rem;right:1.5rem;z-index:9999}
+  .toast{background:var(--card);border:1px solid var(--accent);border-radius:8px;padding:0.75rem 1.1rem;font-size:0.78rem;font-family:var(--mono);color:var(--accent);animation:tin 0.3s ease;margin-top:0.5rem}
+  @keyframes tin{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+  .spinner{display:inline-block;width:14px;height:14px;border:2px solid rgba(10,14,23,0.3);border-top-color:#0a0e17;border-radius:50%;animation:spin 0.7s linear infinite;vertical-align:middle;margin-right:5px}
+  @keyframes spin{to{transform:rotate(360deg)}}
+
+  @media(max-width:900px){.grid{grid-template-columns:1fr 1fr;padding:1rem}.span3{grid-column:span 2}}
+  @media(max-width:580px){.grid{grid-template-columns:1fr}.span2,.span3{grid-column:span 1}.result-wrap{flex-direction:column}.pest-photo{width:100%;height:160px}}
+</style>
+</head>
+<body>
+
+<div class="header">
+  <div>
+    <h1>🌿 PestGuard AI</h1>
+    <div class="sub">Smart Pest Detection &amp; Automated Spraying System · 5-Class Model</div>
+  </div>
+  <div class="mqtt-badge">
+    <div class="dot" id="mqtt-dot"></div>
+    <span id="mqtt-txt">Connecting...</span>
+  </div>
+</div>
+
+<div class="grid">
+
+  <!-- Temperature -->
+  <div class="card">
+    <div class="clabel">Temperature</div>
+    <div class="sicon">🌡️</div>
+    <div class="sval" id="temp">--</div>
+    <div class="sunit">°C · DHT11 · GPIO4</div>
+    <div class="srange" id="temp-range">Min: -- · Max: --</div>
+    <div class="chart-wrap"><canvas id="chart-temp"></canvas></div>
+  </div>
+
+  <!-- Humidity -->
+  <div class="card">
+    <div class="clabel">Humidity</div>
+    <div class="sicon">💧</div>
+    <div class="sval" id="humi">--</div>
+    <div class="sunit">% · DHT11 · GPIO4</div>
+    <div class="srange" id="humi-range">Min: -- · Max: --</div>
+    <div class="chart-wrap"><canvas id="chart-humi"></canvas></div>
+  </div>
+
+  <!-- Moisture -->
+  <div class="card">
+    <div class="clabel">Soil Moisture</div>
+    <div class="sicon">🌱</div>
+    <div class="sval" id="mois">--</div>
+    <div class="sunit">ADC · GPIO34</div>
+    <div class="srange" id="mois-range">Min: -- · Max: --</div>
+    <div class="chart-wrap"><canvas id="chart-mois"></canvas></div>
+  </div>
+
+  <!-- Upload -->
+  <div class="card">
+    <div class="clabel">Upload Leaf Image</div>
+    <div class="upload-zone" id="drop-zone" onclick="document.getElementById('file-input').click()">
+      <div class="icon">📷</div>
+      <div class="hint">Click or drag &amp; drop<br>JPG · PNG · WEBP</div>
+      <img id="preview-img" alt="preview">
+    </div>
+    <input type="file" id="file-input" accept="image/*">
+    <button class="btn-predict" id="predict-btn" disabled onclick="runPredict()">Detect Pest</button>
+  </div>
+
+  <!-- Result -->
+  <div class="card span2">
+    <div class="clabel">Detection Result</div>
+    <div class="result-wrap">
+      <img id="pest-photo" class="pest-photo" alt="pest reference">
+      <div class="result-info">
+        <div class="result-box" id="result-box">
+          <div class="result-emoji" id="result-emoji">🔍</div>
+          <div class="result-label" id="result-label" style="color:var(--muted)">Waiting for image...</div>
+          <div class="result-conf" id="result-conf"></div>
+          <div class="result-action waiting" id="result-action">Upload a leaf image to begin</div>
+        </div>
+
+        <!-- Top 3 confidence bars -->
+        <div class="top3-wrap" id="top3-wrap" style="display:none">
+          <div style="font-size:0.6rem;font-family:var(--mono);color:var(--muted);letter-spacing:2px;margin-bottom:6px">TOP PREDICTIONS</div>
+          <div id="top3-bars"></div>
+        </div>
+
+        <!-- Pest description -->
+        <div class="pest-info" id="pest-info"></div>
+      </div>
+    </div>
+
+    <!-- Servo + Pump -->
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.75rem;margin-top:1rem">
+      <div>
+        <div style="font-size:0.62rem;font-family:var(--mono);color:var(--muted);letter-spacing:2px;margin-bottom:0.4rem">SERVO MOTOR</div>
+        <div class="servo-deg"><span id="servo-deg">0</span>°</div>
+        <div class="servo-bar-bg"><div class="servo-bar-fill" id="servo-bar"></div></div>
+        <div style="font-size:0.62rem;color:var(--muted);font-family:var(--mono);margin-top:4px;text-align:center" id="servo-st">Idle</div>
+      </div>
+      <div>
+        <div style="font-size:0.62rem;font-family:var(--mono);color:var(--muted);letter-spacing:2px;margin-bottom:0.4rem">PUMP &amp; RELAY</div>
+        <div class="status-row" id="pump-row">
+          <div class="status-dot"></div>
+          <span class="status-name">PUMP</span>
+          <span class="status-val" id="pump-val">OFF</span>
+        </div>
+        <div class="status-row" id="relay-row">
+          <div class="status-dot"></div>
+          <span class="status-name">RELAY</span>
+          <span class="status-val" id="relay-val">OFF</span>
+        </div>
+        <button class="btn-manual" onclick="manualSpray()">▶ Manual Spray</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Log -->
+  <div class="card span3">
+    <div class="clabel">Activity Log</div>
+    <div class="log-wrap" id="log-wrap"><div class="log-line">System ready...</div></div>
+  </div>
+
+</div>
+
+<div class="toasts" id="toasts"></div>
+
+<script>
+// ── Pest Reference Data ──
+const PEST_DATA = {
+  "Aphid": {
+    emoji: "🐛",
+    photo: "https://upload.wikimedia.org/wikipedia/commons/thumb/f/f8/Aphis_pomi_colony.jpg/320px-Aphis_pomi_colony.jpg",
+    info: "<strong>Aphid</strong> — Small soft-bodied insects (green/black) clustered on stems and leaves. Suck plant sap causing yellowing, curling, and stunted growth.",
+    action: "Spray neem oil or insecticidal soap. Remove heavily infested leaves immediately."
+  },
+  "Whitefly": {
+    emoji: "🦟",
+    photo: "https://upload.wikimedia.org/wikipedia/commons/thumb/8/82/Bemisia_tabaci_1.jpg/320px-Bemisia_tabaci_1.jpg",
+    info: "<strong>Whitefly</strong> — Tiny white winged insects on leaf undersides. Cause yellowing, wilting, and transmit plant viruses. Fly in clouds when disturbed.",
+    action: "Apply neem oil or insecticidal soap. Use yellow sticky traps around plants."
+  },
+  "Tomato_Blight": {
+    emoji: "🍅",
+    photo: "https://upload.wikimedia.org/wikipedia/commons/thumb/4/44/Tomato_leaf_with_early_blight.jpg/320px-Tomato_leaf_with_early_blight.jpg",
+    info: "<strong>Tomato Leaf Blight</strong> — Fungal disease causing dark brown spots with yellow halos on leaves. Spreads rapidly in wet conditions causing defoliation.",
+    action: "Remove infected leaves immediately. Apply copper-based fungicide. Improve air circulation."
+  },
+  "Fall_Armyworm": {
+    emoji: "🐛",
+    photo: "https://upload.wikimedia.org/wikipedia/commons/thumb/1/1d/Spodoptera_frugiperda_caterpillar.jpg/320px-Spodoptera_frugiperda_caterpillar.jpg",
+    info: "<strong>Fall Armyworm</strong> — Destructive caterpillar pest that feeds on leaves creating ragged holes and windowpane damage. Major threat to maize crops.",
+    action: "Apply biological pesticides (Bt). Hand-pick caterpillars. Use pheromone traps."
+  },
+  "Healthy": {
+    emoji: "✅",
+    photo: "",
+    info: "<strong>Healthy Plant</strong> — No pest or disease detected. Continue regular monitoring and proper watering schedule.",
+    action: "No action needed. Keep monitoring every few days."
+  }
+};
+
+// ── Charts ──
+const MAX_PTS = 20;
+const histData = { temp: [], humi: [], mois: [] };
+
+function makeChart(id, label, color) {
+  return new Chart(document.getElementById(id).getContext("2d"), {
+    type: "line",
+    data: {
+      labels: [],
+      datasets: [{ label, data: [], borderColor: color, backgroundColor: color + "18",
+        borderWidth: 1.5, pointRadius: 2, tension: 0.4, fill: true }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      animation: { duration: 300 },
+      plugins: { legend: { display: false } },
+      scales: {
+        x: { ticks: { color: "#64748b", font: { size: 9, family: "Space Mono" }, maxTicksLimit: 5 }, grid: { color: "rgba(255,255,255,0.04)" } },
+        y: { ticks: { color: "#64748b", font: { size: 9, family: "Space Mono" }, maxTicksLimit: 5 }, grid: { color: "rgba(255,255,255,0.06)" } }
+      }
+    }
+  });
+}
+
+const cTemp = makeChart("chart-temp", "Temp",     "#00d4aa");
+const cHumi = makeChart("chart-humi", "Humidity", "#7c3aed");
+const cMois = makeChart("chart-mois", "Moisture", "#f59e0b");
+
+function pushChart(chart, val) {
+  const t = new Date().toLocaleTimeString("en", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  chart.data.labels.push(t);
+  chart.data.datasets[0].data.push(val);
+  if (chart.data.labels.length > MAX_PTS) { chart.data.labels.shift(); chart.data.datasets[0].data.shift(); }
+  chart.update("none");
+}
+
+function setRange(id, arr) {
+  if (!arr.length) return;
+  document.getElementById(id).textContent = `Min: ${Math.min(...arr).toFixed(1)}  ·  Max: ${Math.max(...arr).toFixed(1)}`;
+}
+
+// ── Poll ──
+let lastT = null, lastH = null, lastM = null;
+setInterval(fetchState, 2000);
+fetchState();
+
+async function fetchState() {
+  try { const r = await fetch("/api/state"); const d = await r.json(); updateUI(d); } catch(e) {}
+}
+
+function updateUI(d) {
+  // MQTT
+  if (d.mqtt_connected) { document.getElementById("mqtt-dot").classList.add("on"); document.getElementById("mqtt-txt").textContent = "HiveMQ Connected"; }
+  else { document.getElementById("mqtt-dot").classList.remove("on"); document.getElementById("mqtt-txt").textContent = "MQTT Disconnected"; }
+
+  // Sensors + charts
+  const t = d.sensors.temperature, h = d.sensors.humidity, m = d.sensors.moisture;
+  document.getElementById("temp").textContent = t; document.getElementById("humi").textContent = h; document.getElementById("mois").textContent = m;
+
+  if (t !== "--" && t !== lastT) { const v = parseFloat(t); pushChart(cTemp, v); histData.temp.push(v); setRange("temp-range", histData.temp); lastT = t; }
+  if (h !== "--" && h !== lastH) { const v = parseFloat(h); pushChart(cHumi, v); histData.humi.push(v); setRange("humi-range", histData.humi); lastH = h; }
+  if (m !== "--" && m !== lastM) { const v = parseFloat(m); pushChart(cMois, v); histData.mois.push(v); setRange("mois-range", histData.mois); lastM = m; }
+
+  // Servo
+  const angle = d.servo.angle || 0;
+  document.getElementById("servo-deg").textContent = angle;
+  document.getElementById("servo-bar").style.width = (angle / 180 * 100) + "%";
+  document.getElementById("servo-st").textContent  = d.servo.status || "Idle";
+
+  // Pump
+  const on = d.pump.status === "ON";
+  document.getElementById("pump-row").classList.toggle("active", on);
+  document.getElementById("relay-row").classList.toggle("active", on);
+  document.getElementById("pump-val").textContent  = d.pump.status;
+  document.getElementById("relay-val").textContent = d.pump.status;
+
+  // Spraying label
+  if (d.prediction && d.prediction.spraying) {
+    const a = document.getElementById("result-action");
+    a.className = "result-action spraying";
+    a.textContent = "🔄 Servo sweeping · Pump spraying...";
+  }
+
+  // Log
+  if (d.log && d.log.length)
+    document.getElementById("log-wrap").innerHTML = d.log.map(e => `<div class="log-line">${e}</div>`).join("");
+}
+
+// ── Upload ──
+let uploadedFile = null;
+const dropZone   = document.getElementById("drop-zone");
+const fileInput  = document.getElementById("file-input");
+const preview    = document.getElementById("preview-img");
+const predictBtn = document.getElementById("predict-btn");
+
+fileInput.addEventListener("change", e => { if(e.target.files[0]) handleFile(e.target.files[0]); });
+dropZone.addEventListener("dragover",  e => { e.preventDefault(); dropZone.classList.add("over"); });
+dropZone.addEventListener("dragleave", () => dropZone.classList.remove("over"));
+dropZone.addEventListener("drop", e => { e.preventDefault(); dropZone.classList.remove("over"); if(e.dataTransfer.files[0]) handleFile(e.dataTransfer.files[0]); });
+
+async function handleFile(file) {
+  const reader = new FileReader();
+  reader.onload = e => { preview.src = e.target.result; preview.style.display = "block"; };
+  reader.readAsDataURL(file);
+  const fd = new FormData(); fd.append("image", file);
+  try {
+    const r = await fetch("/api/upload", { method: "POST", body: fd });
+    const d = await r.json();
+    if (d.error) { toast("Upload failed: " + d.error); return; }
+    uploadedFile = d.filename; predictBtn.disabled = false;
+    toast("Image ready — click Detect Pest");
+  } catch(e) { toast("Upload error"); }
+}
+
+// ── Predict ──
+async function runPredict() {
+  if (!uploadedFile) return;
+  predictBtn.disabled = true;
+  predictBtn.innerHTML = '<span class="spinner"></span>Analyzing...';
+  try {
+    const r = await fetch("/api/predict", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ filename: uploadedFile })
+    });
+    const d = await r.json();
+    if (d.error) toast("Error: " + d.error);
+    else showResult(d);
+  } catch(e) { toast("Prediction error"); }
+  predictBtn.innerHTML = "Detect Pest";
+  predictBtn.disabled  = false;
+}
+
+function showResult(d) {
+  const pestName = d.pest || "Healthy";
+  const info     = PEST_DATA[pestName] || PEST_DATA["Healthy"];
+
+  const box    = document.getElementById("result-box");
+  const emoji  = document.getElementById("result-emoji");
+  const label  = document.getElementById("result-label");
+  const conf   = document.getElementById("result-conf");
+  const action = document.getElementById("result-action");
+  const photo  = document.getElementById("pest-photo");
+  const infoEl = document.getElementById("pest-info");
+
+  emoji.textContent = info.emoji;
+  conf.textContent  = "Confidence: " + d.confidence;
+
+  if (d.is_pest) {
+    box.className   = "result-box pest";
+    label.className = "result-label pest";
+    label.textContent = pestName.replace("_", " ") + " Detected!";
+    action.className  = "result-action spraying";
+    action.textContent = "🔄 Servo sweeping · Pump spraying...";
+    toast("🚨 " + pestName.replace("_"," ") + " detected! Spray triggered.");
+  } else {
+    box.className   = "result-box healthy";
+    label.className = "result-label healthy";
+    label.textContent = "Plant is Healthy";
+    action.className  = "result-action done";
+    action.textContent = "✅ No action needed";
+    toast("✅ Plant is healthy. No spray needed.");
+  }
+
+  // Pest photo
+  if (info.photo) { photo.src = info.photo; photo.className = "pest-photo show"; photo.onerror = () => { photo.className = "pest-photo"; }; }
+  else photo.className = "pest-photo";
+
+  // Pest info
+  infoEl.innerHTML = info.info + "<br><br><strong>Recommended Action:</strong> " + info.action;
+  infoEl.className = "pest-info show";
+
+  // Top 3 bars
+  if (d.top3 && d.top3.length) {
+    document.getElementById("top3-wrap").style.display = "block";
+    document.getElementById("top3-bars").innerHTML = d.top3.map((item, i) => {
+      const pct     = parseFloat(item.confidence) || 0;
+      const fillCls = i === 0 && d.is_pest ? "top3-bar-fill danger" : "top3-bar-fill";
+      return `<div class="top3-row">
+        <span class="top3-name">${item.class.replace("_"," ")}</span>
+        <div class="top3-bar-bg"><div class="${fillCls}" style="width:${pct}%"></div></div>
+        <span class="top3-pct">${item.confidence}</span>
+      </div>`;
+    }).join("");
+  }
+
+  fetchState();
+}
+
+// ── Manual ──
+async function manualSpray() { await fetch("/api/spray", { method: "POST" }); toast("Manual spray triggered"); }
+
+// ── Toast ──
+function toast(msg) {
+  const c = document.getElementById("toasts");
+  const t = document.createElement("div"); t.className = "toast"; t.textContent = msg;
+  c.appendChild(t); setTimeout(() => t.remove(), 4000);
+}
+</script>
+</body>
+</html>
